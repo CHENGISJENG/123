@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>課室座位分配工具 (多條件隨機版)</title>
+    <style id="seating-style">
+        /* ------------------------------------- */
+        /* CSS 樣式表 */
+        /* ------------------------------------- */
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            display: flex; justify-content: center; 
+            background-color: #e0e0e0; margin: 0; padding: 20px; 
+        }
+        #container { 
+            display: flex; width: 98%; max-width: 1600px; 
+            background-color: white; border-radius: 8px; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1); min-height: 90vh; 
+        }
+
+        /* 左側設置區 */
+        #student-list-panel { 
+            width: 320px; padding: 20px; border-right: 1px solid #ddd; 
+            background-color: #f9f9f9; max-height: calc(100vh - 40px); 
+            overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+        }
+
+        .input-group label { font-weight: bold; display: block; margin-bottom: 3px; color: #333; font-size: 14px;}
+        .input-group textarea { 
+            width: 100%; border: 1px solid #ccc; padding: 8px; 
+            box-sizing: border-box; font-size: 13px; border-radius: 4px; resize: vertical;
+        }
+        
+        button { 
+            width: 100%; padding: 8px; margin-top: 5px; 
+            background-color: #007bff; color: white; border: none; 
+            border-radius: 4px; cursor: pointer; font-size: 15px; 
+            transition: background-color 0.3s; 
+        }
+        button:hover { background-color: #0056b3; }
+        
+        .instruction-note { 
+            font-size: 12px; color: #666; padding: 8px; 
+            border: 1px dashed #ccc; background-color: #fff;
+        }
+
+        /* 待分配區 */
+        #unassigned-students { 
+            padding: 5px; border: 1px solid #eee; 
+            background-color: #fff; min-height: 40px;
+        }
+        .student-name { 
+            padding: 4px 8px; margin: 3px 0; 
+            background-color: #e0f7fa; border: 1px solid #b2ebf2; 
+            cursor: grab; border-radius: 4px; font-size: 14px; 
+        }
+
+        /* 右側佈局區 */
+        #classroom-layout-panel { 
+            flex-grow: 1; padding: 20px; overflow-y: auto; 
+            max-height: calc(100vh - 40px);
+        }
+        #controls { display: flex; gap: 10px; margin-bottom: 20px; align-items: center; }
+        #controls button { width: auto; padding: 10px 20px; margin: 0; }
+        #controls button.primary { background-color: #28a745; }
+        #controls button.primary:hover { background-color: #1e7e34; }
+        #controls button.secondary { background-color: #6c757d; }
+        
+        #controls p { margin-left: auto; font-size: 14px; }
+        #assigned-count { font-weight: bold; color: #dc3545; }
+
+        /* 課室 */
+        #classroom { 
+            border: 3px solid #555; padding: 30px; 
+            background-color: #f0e6d2; position: relative; 
+            display: flex; flex-direction: column; min-height: 700px; 
+        }
+        #blackboard { 
+            text-align: center; background-color: #333; color: white; 
+            padding: 15px; margin-bottom: 20px; font-weight: bold; 
+            border-radius: 2px; border: 4px solid #795548; width: 60%; align-self: center;
+        }
+
+        /* Grid 佈局: 2-2-2 */
+        #seating-area { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr 60px 1fr 1fr 60px 1fr 1fr;
+            grid-template-rows: repeat(5, 120px); 
+            gap: 15px; justify-items: center; align-items: center; 
+            flex-grow: 1; padding: 10px; width: 100%; box-sizing: border-box;
+        }
+
+        /* 座位樣式 (大字體) */
+        .seat { 
+            position: relative; width: 90%; height: 80px; 
+            display: flex; justify-content: center; align-items: center; 
+            background-color: #fff8e1; border: 2px solid #d7ccc8; border-radius: 8px; 
+            font-size: 24px; font-weight: 800; color: #3e2723; 
+            text-shadow: 0px 1px 1px rgba(255,255,255,0.8);
+            transition: all 0.2s; cursor: default; padding: 5px; 
+            box-shadow: 0 3px 6px rgba(0,0,0,0.15); z-index: 1; 
+            word-break: break-all; line-height: 1.1; text-align: center;
+        }
+        .seat.occupied { 
+            background-color: #81c784; color: #003300; border-color: #388e3c; cursor: grab; 
+        }
+        .seat.drag-over { background-color: #fff176 !important; transform: scale(1.05); }
+        .spacer { width: 100%; height: 100%; visibility: hidden; }
+
+        /* 報告模式 */
+        .report-mode body { padding: 0; background-color: #fff; }
+        .report-mode #container { width: 100%; max-width: 100%; min-height: 100vh; display: block; box-shadow: none; }
+        .report-mode #classroom-layout-panel { padding: 20px; max-height: initial; overflow-y: initial; width: 100%; }
+        .report-mode #controls, .report-mode #student-list-panel { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="container">
+        <div id="student-list-panel">
+            <h3 style="margin: 5px 0 10px;">座位條件設定</h3>
+            
+            <div class="input-group">
+                <label>1. 學生名單 (全部)</label>
+                <textarea id="student-names-input" rows="6" placeholder="貼上所有學生姓名..."></textarea>
+                <button onclick="loadStudents()">載入名單</button>
+            </div>
+
+            <div class="input-group">
+                <label>2. 必需坐前排 (第1, 2行隨機)</label>
+                <textarea id="priority-input" rows="3" placeholder="輸入名字..."></textarea>
+            </div>
+
+            <div class="input-group">
+                <label>3. 高大/側邊 (第5行 或 最左/右行)</label>
+                <textarea id="tall-input" rows="3" placeholder="輸入名字..."></textarea>
+            </div>
+
+            <div class="input-group">
+                <label>4. 不能一起坐 (左右鄰居)</label>
+                <textarea id="conflict-input" rows="2" placeholder="例如: 陳大文, 李小美 (每行一對)"></textarea>
+            </div>
+
+            <div id="unassigned-students">
+                <h4 style="margin:5px 0;">待分配: <span id="unassigned-count">0</span></h4>
+            </div>
+            
+            <p class="instruction-note">
+                **說明：** 系統會優先處理前排和高大同學，最後處理其餘同學。所有分配均會檢查「不能一起坐」的條件。
+            </p>
+        </div>
+
+        <div id="classroom-layout-panel">
+            <div id="controls">
+                <button class="primary" onclick="randomAssignWithConstraints()">依條件隨機分配</button>
+                <button class="secondary" onclick="saveSeatingPlan()">記錄分配 (HTML)</button>
+                <button class="secondary" onclick="resetAll()">重設</button>
+                <p>總座位: 30 | 已分配: <span id="assigned-count">0</span></p>
+            </div>
+
+            <div id="classroom">
+                <div id="blackboard">黑板</div>
+                <div id="seating-area"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ---------------------------
+        // 1. 初始化與變數
+        // ---------------------------
+        const totalSeats = 30;
+        let students = []; 
+        let unassignedStudents = []; 
+
+        function createClassroomLayout() {
+            const seatingArea = document.getElementById('seating-area');
+            seatingArea.innerHTML = ''; 
+
+            for (let r = 1; r <= 5; r++) {
+                let logicalCol = 1; 
+                for (let vCol = 1; vCol <= 8; vCol++) {
+                    // 空隙 (Spacer)
+                    if (vCol === 3 || vCol === 6) {
+                        seatingArea.appendChild(Object.assign(document.createElement('div'), {className: 'spacer'}));
+                        continue;
+                    }
+
+                    const seat = document.createElement('div');
+                    seat.className = 'seat';
+                    seat.id = `R${r}-C${logicalCol}`;
+                    
+                    // 記錄座標
+                    seat.setAttribute('data-row', r);
+                    seat.setAttribute('data-col', logicalCol);
+                    seat.setAttribute('data-student', '');
+                    
+                    // 定義鄰居 (同桌才算)
+                    // Col 1-2 是鄰居, 3-4 是鄰居, 5-6 是鄰居
+                    let neighborId = null;
+                    if (logicalCol % 2 !== 0) neighborId = `R${r}-C${logicalCol + 1}`;
+                    else neighborId = `R${r}-C${logicalCol - 1}`;
+                    seat.setAttribute('data-neighbor', neighborId);
+
+                    // 拖放設定
+                    seat.setAttribute('draggable', 'true');
+                    seat.addEventListener('dragover', (e) => e.preventDefault());
+                    seat.addEventListener('drop', dropSeat);
+                    seat.addEventListener('dragstart', dragStartSeat);
+
+                    seatingArea.appendChild(seat);
+                    logicalCol++; 
+                }
+            }
+        }
+        window.addEventListener('DOMContentLoaded', createClassroomLayout);
+
+        // ---------------------------
+        // 2. 名單載入與 UI
+        // ---------------------------
+        function loadStudents() {
+            document.querySelectorAll('.seat').forEach(s => {
+                s.setAttribute('data-student', '');
+                s.textContent = '';
+                s.classList.remove('occupied');
+            });
+
+            const input = document.getElementById('student-names-input').value;
+            students = input.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+            unassignedStudents = [...students];
+            
+            updateUI();
+            if(students.length > 0) alert(`已載入 ${students.length} 位學生。`);
+        }
+
+        function updateUI() {
+            const div = document.getElementById('unassigned-students');
+            while(div.childNodes.length > 2) div.removeChild(div.lastChild);
+            document.getElementById('unassigned-count').innerText = unassignedStudents.length;
+            
+            unassignedStudents.forEach(name => {
+                const el = document.createElement('div');
+                el.className = 'student-name';
+                el.innerText = name;
+                el.setAttribute('draggable', 'true');
+                el.setAttribute('data-name', name);
+                el.addEventListener('dragstart', dragStartList);
+                div.appendChild(el);
+            });
+
+            const assigned = document.querySelectorAll('.seat.occupied').length;
+            document.getElementById('assigned-count').innerText = assigned;
+        }
+
+        // ---------------------------
+        // 3. 核心分配邏輯 (重點修改)
+        // ---------------------------
+        function randomAssignWithConstraints() {
+            if (unassignedStudents.length === 0) { alert('沒有待分配的學生。'); return; }
+
+            // 1. 獲取所有空座位
+            let allEmptySeats = Array.from(document.querySelectorAll('.seat:not(.occupied)'));
+            if (allEmptySeats.length === 0) { alert('沒有空位了！'); return; }
+
+            // 2. 獲取條件名單
+            const getNames = (id) => document.getElementById(id).value.split('\n').map(s=>s.trim()).filter(s=>s.length>0);
+            const priorityNames = getNames('priority-input'); // 前排
+            const tallNames = getNames('tall-input'); // 高大/側邊
+            
+            // 3. 建立衝突 Map
+            const conflictMap = new Map();
+            document.getElementById('conflict-input').value.split('\n').forEach(line => {
+                const pair = line.split(/[,，\s]+/).map(s=>s.trim()).filter(s=>s.length>0);
+                if (pair.length >= 2) {
+                    if (!conflictMap.has(pair[0])) conflictMap.set(pair[0], []);
+                    if (!conflictMap.has(pair[1])) conflictMap.set(pair[1], []);
+                    conflictMap.get(pair[0]).push(pair[1]);
+                    conflictMap.get(pair[1]).push(pair[0]);
+                }
+            });
+
+            // 4. 將學生分類
+            let groupPriority = [];
+            let groupTall = [];
+            let groupNormal = [];
+            let assignedStudents = new Set(); // 防止重複分配 (如果名字同時出現在兩個條件框)
+
+            // 先處理優先名單
+            priorityNames.forEach(name => {
+                if (unassignedStudents.includes(name) && !assignedStudents.has(name)) {
+                    groupPriority.push(name);
+                    assignedStudents.add(name);
+                }
+            });
+            // 再處理高大名單
+            tallNames.forEach(name => {
+                if (unassignedStudents.includes(name) && !assignedStudents.has(name)) {
+                    groupTall.push(name);
+                    assignedStudents.add(name);
+                }
+            });
+            // 剩下的歸為普通
+            unassignedStudents.forEach(name => {
+                if (!assignedStudents.has(name)) {
+                    groupNormal.push(name);
+                }
+            });
+
+            // 打亂學生順序 (實現隨機性)
+            const shuffle = (arr) => arr.sort(() => Math.random() - 0.5);
+            shuffle(groupPriority);
+            shuffle(groupTall);
+            shuffle(groupNormal);
+
+            // 5. 定義座位區域判定
+            const isFrontRow = (s) => parseInt(s.getAttribute('data-row')) <= 2;
+            const isTallZone = (s) => {
+                const r = parseInt(s.getAttribute('data-row'));
+                const c = parseInt(s.getAttribute('data-col'));
+                return r === 5 || c === 1 || c === 6; // 第5行 或 最左 或 最右
+            };
+
+            // 6. 分配函數
+            let successCount = 0;
+
+            // 輔助函數：將一組學生分配到一組符合條件的座位中
+            function assignGroupToSeats(students, seatFilterFunc) {
+                // 找出目前所有符合條件且空置的座位
+                let validSeats = allEmptySeats.filter(s => !s.classList.contains('occupied') && seatFilterFunc(s));
+                
+                // 打亂座位順序 (這就是讓前排也隨機的關鍵!)
+                shuffle(validSeats);
+
+                let remainingStudentsForGroup = [];
+
+                students.forEach(student => {
+                    let seated = false;
+                    // 嘗試找到一個沒有衝突的座位
+                    for (let i = 0; i < validSeats.length; i++) {
+                        const seat = validSeats[i];
+                        
+                        // 檢查鄰居衝突
+                        const neighborId = seat.getAttribute('data-neighbor');
+                        let isConflict = false;
+                        if (neighborId) {
+                            const neighbor = document.getElementById(neighborId);
+                            const neighborName = neighbor.getAttribute('data-student');
+                            if (neighborName && conflictMap.has(student)) {
+                                if (conflictMap.get(student).includes(neighborName)) {
+                                    isConflict = true;
+                                }
+                            }
+                        }
+
+                        if (!isConflict) {
+                            // 分配成功
+                            assignSeat(seat, student);
+                            // 從可用座位中移除
+                            validSeats.splice(i, 1);
+                            seated = true;
+                            successCount++;
+                            break;
+                        }
+                    }
+                    if (!seated) {
+                        remainingStudentsForGroup.push(student); // 該組別無法滿足條件的學生
+                    }
+                });
+                return remainingStudentsForGroup; // 返回沒排進去的
+            }
+
+            // --- 執行分配階段 ---
+
+            // 階段 A: 前排 (隨機位置)
+            let leftoversA = assignGroupToSeats(groupPriority, isFrontRow);
+            
+            // 階段 B: 高大 (隨機位置)
+            // 注意：前排可能有些座位也是側邊，如果被佔用了這裡就拿不到，這是正確的。
+            let leftoversB = assignGroupToSeats(groupTall, isTallZone);
+
+            // 階段 C: 普通 + 之前沒排進去的特殊學生 (降級處理)
+            // 將沒排進去的優先/高大同學加入普通組，填入剩餘所有空位
+            let finalGroup = [...leftoversA, ...leftoversB, ...groupNormal];
+            shuffle(finalGroup);
+            
+            // 最後一輪：所有剩餘空位
+            let leftoversFinal = assignGroupToSeats(finalGroup, () => true);
+
+            // 更新全域未分配名單
+            unassignedStudents = leftoversFinal;
+            updateUI();
+
+            if (leftoversFinal.length > 0) {
+                alert(`分配完成，但有 ${leftoversFinal.length} 人因座位不足或衝突無法安排。`);
+            } else {
+                alert(`成功分配 ${successCount} 人！`);
+            }
+        }
+
+
+        // ---------------------------
+        // 4. 輔助功能
+        // ---------------------------
+        let dragSrc = null; let dragName = null;
+        function dragStartList(e) { dragSrc = 'list'; dragName = e.target.getAttribute('data-name'); }
+        function dragStartSeat(e) { 
+            const name = e.target.getAttribute('data-student');
+            if(!name) { e.preventDefault(); return; }
+            dragSrc = e.target; dragName = name; 
+        }
+        function dropSeat(e) {
+            e.preventDefault();
+            const targetSeat = e.target.closest('.seat');
+            if(!targetSeat || !dragName) return;
+            const existing = targetSeat.getAttribute('data-student');
+
+            if (dragSrc === 'list') {
+                const idx = unassignedStudents.indexOf(dragName);
+                if(idx > -1) unassignedStudents.splice(idx, 1);
+                if(existing) unassignedStudents.push(existing);
+                assignSeat(targetSeat, dragName);
+            } else if (dragSrc.classList.contains('seat')) {
+                if(existing) assignSeat(dragSrc, existing); else clearSeat(dragSrc);
+                assignSeat(targetSeat, dragName);
+            }
+            updateUI();
+        }
+
+        function assignSeat(el, name) {
+            el.setAttribute('data-student', name);
+            el.innerText = name;
+            el.classList.add('occupied');
+        }
+        function clearSeat(el) {
+            el.setAttribute('data-student', '');
+            el.innerText = '';
+            el.classList.remove('occupied');
+        }
+
+        function resetAll() {
+            if(!confirm('確定重設？')) return;
+            document.querySelectorAll('.seat').forEach(s => clearSeat(s));
+            loadStudents(); updateUI();
+        }
+
+        function saveSeatingPlan() {
+            if (document.getElementById('assigned-count').innerText === '0') { alert('無內容'); return; }
+            const clone = document.getElementById('classroom-layout-panel').cloneNode(true);
+            clone.querySelector('#controls').remove();
+            const css = document.getElementById('seating-style').innerHTML;
+            const timeStr = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+            const html = `<!DOCTYPE html><html class="report-mode"><head><meta charset="UTF-8"><title>座位表 ${timeStr}</title><style>${css} #classroom-layout-panel {box-shadow:none;}</style></head><body><div id="container"><h1 style="text-align:center">座位表 (${timeStr})</h1>${clone.innerHTML}</div></body></html>`;
+            const blob = new Blob([html], {type:'text/html'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `座位表_${timeStr}.html`;
+            a.click();
+        }
+    </script>
+</body>
+</html>
